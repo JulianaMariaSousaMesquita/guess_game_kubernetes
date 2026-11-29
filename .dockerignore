@@ -1,0 +1,16 @@
+# Mantém o contexto de build pequeno e evita vazar arquivos locais para dentro das imagens
+.git
+.gitignore
+.idea
+.vscode
+.venv
+.env
+**/__pycache__
+**/*.pyc
+**/node_modules
+frontend/build
+frontend/cypress
+tests
+db
+*.sqlite3
+**/desktop.ini

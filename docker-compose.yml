@@ -1,0 +1,90 @@
+# ---------------------------------------------------------------------------
+# Jogo de Adivinhação — Flask + Postgres + NGINX (proxy reverso e frontend React)
+#
+# Subir:        docker compose up -d --build   (ou docker-compose up -d --build)
+# Acessar:      http://localhost:8080   (porta configurável em APP_PORT)
+# Todas as versões e senhas podem ser trocadas no arquivo .env (veja .env.example).
+# ---------------------------------------------------------------------------
+services:
+  # ------------------------------------------------------------------------
+  # Banco de dados Postgres (imagem oficial, só trocar POSTGRES_VERSION)
+  # ------------------------------------------------------------------------
+  db:
+    image: postgres:${POSTGRES_VERSION:-16}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-secretpass}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    volumes:
+      # Volume nomeado e separado: os dados sobrevivem a restart, recriação e troca de versão da imagem
+      - postgres_data:/var/lib/postgresql/data
+      # Cria a tabela na primeira inicialização (evita corrida entre as réplicas do backend)
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    networks:
+      - db_net
+
+  # ------------------------------------------------------------------------
+  # Backend Flask (várias réplicas idênticas; o NGINX balanceia entre elas)
+  # ------------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:-3.12}
+    image: guess-game-backend:${BACKEND_VERSION:-1.0.0}
+    restart: unless-stopped
+    deploy:
+      replicas: ${BACKEND_REPLICAS:-3}
+    environment:
+      # A aplicação lê as variáveis com prefixo FLASK_ (app.config.from_prefixed_env)
+      FLASK_DB_TYPE: postgres
+      FLASK_DB_HOST: db
+      FLASK_DB_NAME: ${POSTGRES_DB:-postgres}
+      FLASK_DB_USER: ${POSTGRES_USER:-postgres}
+      FLASK_DB_PASSWORD: ${POSTGRES_PASSWORD:-secretpass}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app_net
+      - db_net
+
+  # ------------------------------------------------------------------------
+  # NGINX: serve o React compilado e faz proxy reverso /api -> backend
+  # ------------------------------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        NODE_VERSION: ${NODE_VERSION:-18}
+        NGINX_VERSION: ${NGINX_VERSION:-1.27}
+        REACT_APP_BACKEND_URL: /api
+    image: guess-game-frontend:${FRONTEND_VERSION:-1.0.0}
+    restart: unless-stopped
+    ports:
+      - "${APP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_net
+
+# Dois segmentos de rede para isolar o banco:
+#  - app_net: NGINX <-> backend
+#  - db_net : backend <-> Postgres (internal: sem acesso à internet nem ao host; o NGINX não enxerga o banco)
+networks:
+  app_net:
+  db_net:
+    internal: true
+
+volumes:
+  postgres_data:
