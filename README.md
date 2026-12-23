@@ -1,3 +1,5 @@
+> **Unidade 2 (Kubernetes):** as instruções estão em [k8s/README.md](k8s/README.md).
+
 # Jogo de Adivinhação — Flask + Postgres + NGINX com Docker Compose
 
 Estrutura em containers para o jogo de adivinhação
